@@ -53,9 +53,10 @@ the caller.
    register spelling and barriers are outside it.
 2. Parse the actual physical program and check native gates, connectivity,
    both placement bijections and classical destinations. QASM can render a
-   nearby angle as a multiple of π. The redundant operation list allows an
-   absolute difference of `1e-12` radians per angle. The full operator check
-   always uses the angles parsed from the file.
+   nearby angle as a multiple of π. If the recorded angles differ, the
+   installed Qiskit exporter must reproduce the parsed gates exactly from
+   the recorded operations. The full operator check always uses the angles
+   parsed from the file. A changed serializer can require a version match.
 3. Reconstruct the logical operator with the
    [input and output placements](https://quantum.cloud.ibm.com/docs/en/api/qiskit/qiskit.transpiler.TranspileLayout)
    and sidecar phase. Compare the full matrix and eight normalized complex

@@ -4,6 +4,7 @@ import math
 
 from .circuits import export_qasm, load_qasm, operations, split_circuit
 from .cost import metrics
+from .routing import ops_circuit
 from .verify import verify, verify_measurement_export
 
 
@@ -63,10 +64,8 @@ def candidate_record(
     }
 
 
-def _same_gates(actual, recorded):
-    # QASM export can print 1e-13 as 0 or a near-pi fraction as pi/3.
-    # Compare angles at serialization precision, never with a tolerance
-    # supplied by the file. The operator check below uses the actual program.
+def _same_gates(physical, recorded):
+    actual = operations(physical)
     if not isinstance(recorded, list) or len(recorded) != len(actual):
         return False
     for gate, row in zip(actual, recorded):
@@ -79,12 +78,15 @@ def _same_gates(actual, recorded):
         params = row["params"]
         if not isinstance(params, list) or len(params) != len(gate["params"]):
             return False
-        if any(
-            type(b) not in (int, float) or not math.isclose(a, b, abs_tol=1e-12, rel_tol=0)
-            for a, b in zip(gate["params"], params)
-        ):
+        if any(type(p) not in (int, float) or not math.isfinite(p) for p in params):
             return False
-    return True
+    if actual == recorded:
+        return True
+    # Qiskit may emit e.g. pi/3 for a nearby decimal. Replay its serialization
+    # rule on the recorded gates instead of granting an arbitrary angle budget.
+    original = ops_circuit(recorded, physical.num_qubits)
+    encoded = export_qasm(original, (), (), 0)
+    return operations(load_qasm(encoded, max_operations=None)) == actual
 
 
 def verify_export(record, reference, device, measurements, n_clbits, seed, tolerance=1e-8):
@@ -96,7 +98,7 @@ def verify_export(record, reference, device, measurements, n_clbits, seed, toler
     physical, actual = split_circuit(exported, max_operations=None)
     if physical.num_qubits != reference.num_qubits or exported.num_clbits != n_clbits:
         raise ValueError("Exported register widths differ from the source.")
-    if not _same_gates(operations(physical), record["operations"]):
+    if not _same_gates(physical, record["operations"]):
         raise ValueError("Exported gates disagree with recorded operations.")
     initial, final = record["initial_mapping"], record["final_mapping"]
     for mapping in (initial, final):

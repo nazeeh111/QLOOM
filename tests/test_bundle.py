@@ -193,9 +193,21 @@ def test_phase_bearing_native_input_and_sparse_bit_order(tmp_path):
         verify_bundle(result["input"]["qasm"], tmp_path, device)
 
 
-def test_qasm_angle_rounding_preserves_strict_operator_check(tmp_path):
+@pytest.mark.parametrize(
+    "theta",
+    [
+        pi / 3 + 1e-14,
+        pi / 3 + 1.5e-12,
+        pi + 1.5e-12,
+        6 * pi + 2e-12,
+        99 * pi + 3e-12,
+        pi / 2 + 1.5e-12,
+        4.5e-12,
+    ],
+)
+def test_qasm_angle_rounding_preserves_strict_operator_check(tmp_path, theta):
     source = QuantumCircuit(2)
-    source.u(pi / 3 + 1e-14, 0.1, 0.2, 0)
+    source.u(theta, 0.1, 0.2, 0)
     source.cx(0, 1)
     device = make_device("line", 2)
     options = dict(budget=1, baselines=False, noisy=False, cache_dir=tmp_path / "cache")
@@ -206,6 +218,22 @@ def test_qasm_angle_rounding_preserves_strict_operator_check(tmp_path):
     assert checked["verification"]["max_error"] < 1e-8
     assert checked["verification"]["tolerance"] == 1e-8
     assert compile_circuit(source, device, **options)["cache_hit"]
+
+
+def test_gate_record_cannot_replace_a_precise_decimal_with_a_different_one(tmp_path):
+    source = QuantumCircuit(2)
+    source.u(0.1, 0.2, 0.3, 0)
+    source.cx(0, 1)
+    device = make_device("line", 2)
+    result = compile_circuit(source, device, budget=1, baselines=False, noisy=False)
+    save_bundle(result, tmp_path)
+    report = tmp_path / "report.json"
+    selected = result["candidates"][0]
+    # Smaller than 1e-12 but serialized as distinct decimal digits by Qiskit.
+    selected["operations"][0]["params"][0] += 5e-13
+    report.write_text(json.dumps(result))
+    with pytest.raises(ValueError, match="recorded operations"):
+        verify_bundle(source, tmp_path, device)
 
 
 def test_failure_rollback_leaves_an_outside_replacement_intact(tmp_path, monkeypatch):
