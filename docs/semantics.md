@@ -26,6 +26,70 @@ OpenQASM2 does not encode global phase or logical placement metadata. Use all th
 
 To parse the exported lowercase `u` gates, use `qloom.circuits.load_qasm(text)` or Qiskit `qasm2.loads(text, custom_instructions=qasm2.LEGACY_CUSTOM_INSTRUCTIONS)`. To reload a unitary for exact comparison, strip terminal measurements, set its global phase from the sidecar, and pass **both mappings** to `qloom.verify.verify`. Treat QASM alone as a physical program; it is insufficient to reconstruct the logical operator. Studio embeds a reminder and mapping/phase comments in its QASM download, and separately exports the full JSON.
 
+## Rechecking what was saved
+
+```python
+from pathlib import Path
+from qloom import make_device, verify_bundle
+
+checked = verify_bundle(
+    Path("examples/qaoa.qasm"), Path("examples/flagship"), make_device("line", 5)
+)
+assert checked["verification"]["passed"]
+assert checked["verification"]["measurement_passed"]
+```
+
+A `Path` reads the original program. A string supplies QASM text directly.
+Use the original `QuantumCircuit` object for a phase-bearing Python source.
+[IBM’s OpenQASM 2 documentation](https://quantum.cloud.ibm.com/docs/en/api/qiskit/qasm2)
+describes its serialization limits. Keep your own copy of the input outside
+the bundle. The result only speaks to the reference and device supplied by
+the caller.
+
+1. Check the v1 report, selected candidate ID and configuration, metadata
+   and actual `optimized.qasm`. Compare the caller's device and structured
+   circuit identity with the report. Identity covers register widths,
+   operations, parameters, measurements and input phase. Display names,
+   register spelling and barriers are outside it.
+2. Parse the actual physical program and check native gates, connectivity,
+   both placement bijections and classical destinations. QASM can render a
+   nearby angle as a multiple of π. If the recorded angles differ, the
+   installed Qiskit exporter must reproduce the parsed gates exactly from
+   the recorded operations. The full operator check always uses the angles
+   parsed from the file. A changed serializer can require a version match.
+3. Reconstruct the logical operator with the
+   [input and output placements](https://quantum.cloud.ibm.com/docs/en/api/qiskit/qiskit.transpiler.TranspileLayout)
+   and sidecar phase. Compare the full matrix and eight normalized complex
+   inputs at `1e-8` absolute tolerance. The checker fixes seed 0. A
+   [phase-invariant distance](https://mqt.readthedocs.io/projects/qcec/stable/approximate_equivalence_checking.html)
+   would miss a scalar phase error that matters during controlled reuse.
+4. For measured circuits, also simulate joint classical probabilities on
+   three random states with the recorded bit destinations. Historical fields
+   are compared between sidecars for consistency. A recorded pass, sample
+   seed or tolerance never decides the fresh result.
+
+The JSON includes the program SHA-256 over the bytes read and a separate
+digest of the structured input identity. The check does not cover the
+embedded input display string, remaining candidates, optimality of the
+chosen route, compiler timings, predictions or noise results. It makes no
+claim about hardware execution. Matrix memory grows as `4**n`, which is
+why the contract stops at eight qubits.
+
+### Files and failure recovery
+
+The original QASM file is limited to 100,000 bytes. The exported program and
+metadata are limited to 1,000,000 bytes each, and the full report to 64 MiB.
+Use local files. Duplicate JSON keys and nonfinite numbers are refused.
+Existing three-file bundles need no migration.
+
+Compilation stages all three complete files in the output directory, then
+links them into place without replacing existing names. The filesystem must
+support hard links. The report is published last. On an ordinary publication
+error, cleanup checks file identity before removing links made by that call.
+The three links are separate operations. Abrupt termination can leave a
+partial directory. Preserve it for diagnosis, then retry in a fresh directory.
+Use `verify` before relying on any recovered output.
+
 ## Local cache contract
 
 `compile_circuit(..., cache_dir=...)` and `qloom compile --cache ...` use a
