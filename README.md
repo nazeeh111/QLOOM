@@ -6,7 +6,7 @@
 
 QLOOM compiles small quantum circuits on a CPU: choose a device and a strict search budget, inspect the physical route, then verify the logical operator before exporting it. A trained policy ranks native strategies; every selected candidate still runs through the actual compiler and numerical checker.
 
-[Run the Studio](#run-the-studio) · [Compile and export](#compile-and-export) · [Method](docs/method.md) · [Measured experiments](docs/experiments.md)
+[Run the Studio](#run-the-studio) · [Compile and export](#compile-and-export) · [Recheck an export](#recheck-an-export) · [Method](docs/method.md) · [Measured experiments](docs/experiments.md)
 
 ## Try one circuit
 
@@ -29,6 +29,7 @@ source .venv/bin/activate
 python -m pip install .
 qloom compile examples/line3-routing.qasm --device line-3 --budget 2 --seed 7 \
   --skip-baselines --skip-noise --out my-line3-run
+qloom verify examples/line3-routing.qasm my-line3-run --device line-3
 ```
 
 The command writes `optimized.qasm`, `metadata.json` and `report.json`. Inspect `metadata.json` for the initial and final logical-to-physical mappings, global phase and numerical verification. **Keep the JSON with the QASM**: OpenQASM 2 cannot carry the phase or placement. The exported terminal measurements retain the original classical destinations. [Export contract](docs/semantics.md).
@@ -36,6 +37,36 @@ The command writes `optimized.qasm`, `metadata.json` and `report.json`. Inspect 
 The checked-in result selects `qloom-07`, with mapping `[1, 2, 0]` before and after compilation, one CX, and a maximum operator error of approximately `1.40e-16` against `1e-8` tolerance. Your run executes the compiler anew; it may vary with dependency versions. The numerical check is finite evidence, not a formal proof or a measurement on quantum hardware.
 
 This is unreleased `0.1.1.dev0` source. The `v0.1.0` release and frozen studies retain their original identities. [Method](docs/method.md) · [Measured experiments](docs/experiments.md)
+
+## Recheck an export
+
+Start with your **own original circuit** and the expected processor. The
+current checkout can also verify this historical five-qubit example without
+retraining a model, compiling again or installing research extras.
+
+```sh
+qloom verify examples/qaoa.qasm examples/flagship --device line-5
+```
+
+The command reads three files and returns a single JSON object. In the
+[checked-in example](examples/flagship/metadata.json), candidate `qloom-16`
+uses 32 CX gates. Its input placement is `[2, 4, 1, 3, 0]`, and its output
+placement is `[4, 2, 0, 3, 1]`. The verifier checks all 32 logical basis states,
+restores the global phase and checks five reversed measurement destinations.
+The old metadata has no measured-output verdict. The new result computes one.
+
+- **Exit 0** means the selected program passed the numerical checks. See
+  `verification.max_error`, `verification.tolerance` and, for measured
+  circuits, `verification.measurement_passed`.
+- **Exit 2** means verification failed or an input was refused. Read stderr,
+  check the source, device and all three files. Preserve the suspect export
+  and compile to a fresh `--out` directory if needed.
+
+`verify` never writes the bundle. It checks the selected program’s behavior
+under the [supported semantics](docs/semantics.md#rechecking-what-was-saved).
+It does not authenticate the producer or rerun the search, noise study or
+benchmark. For a Python circuit with nonzero input phase, pass the original
+`QuantumCircuit` to the [Python API](docs/semantics.md#rechecking-what-was-saved).
 
 ## Run the Studio
 
@@ -96,7 +127,8 @@ qloom compile examples/ghz.qasm --device line-5 --budget 4 \
   --skip-baselines --skip-noise --out my-native-run
 ```
 
-The output bundle contains `optimized.qasm`, **`metadata.json`** and `report.json`. **Keep the JSON with the QASM.** OpenQASM2 cannot represent global phase or logical placement. Both initial and final mappings are required to interpret arbitrary quantum inputs and outputs. Exported terminal measurements already target the original classical bits. [Full contract and reload guidance](docs/semantics.md).
+Choose a fresh output path. Compilation refuses to replace any existing export
+file. The output bundle contains `optimized.qasm`, **`metadata.json`** and `report.json`. **Keep the JSON with the QASM.** OpenQASM2 cannot represent global phase or logical placement. Both initial and final mappings are required to interpret arbitrary quantum inputs and outputs. Exported terminal measurements already target the original classical bits. [Full contract and reload guidance](docs/semantics.md).
 
 ```python
 from qiskit import QuantumCircuit

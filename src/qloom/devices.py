@@ -52,6 +52,9 @@ class Device:
 
 
 def make_device(topology: str = "line", n: int = 5, **noise) -> Device:
+    # Reject invalid sizes before materializing a topology, especially grids.
+    if type(n) is not int or not 2 <= n <= 8:
+        raise ValueError("Devices support 2..8 physical qubits in v0.1.")
     if topology == "line":
         edges = [(i, i + 1) for i in range(n - 1)]
     elif topology == "ring":
